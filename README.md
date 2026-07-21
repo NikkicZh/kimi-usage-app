@@ -4,6 +4,10 @@
 
 数据获取逻辑复刻自 VSCode 扩展 [Kayuii/kimi-usage](https://github.com/Kayuii/kimi-usage)（与官方 kimi-cli 相同的 OAuth device-code 登录流程）。
 
+## 效果截图
+
+![实机运行效果](docs/screenshots/dashboard.png)
+
 ## 功能
 
 - **单屏大字仪表盘**：周配额已用百分比（超大字号）、进度条、已用/总量/剩余、重置倒计时
