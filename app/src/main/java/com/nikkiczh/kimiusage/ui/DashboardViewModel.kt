@@ -45,6 +45,9 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         /** 用量自动刷新间隔（与参考实现默认值一致：60 秒） */
         private const val REFRESH_INTERVAL_MS = 60_000L
+
+        /** 屏幕变暗所需的连续无变化轮询次数（约 3 分钟无用量变化即暗屏） */
+        private const val IDLE_POLLS_TO_DIM = 3
     }
 
     private val tokenStore = TokenStore(app)
@@ -53,6 +56,17 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _state = MutableStateFlow<UiState>(UiState.Loading)
     val state: StateFlow<UiState> = _state
+
+    private val _screenDimmed = MutableStateFlow(false)
+
+    /** 屏幕是否应进入暗屏：连续多次轮询用量无变化时为 true，用量一旦有变化立即恢复 */
+    val screenDimmed: StateFlow<Boolean> = _screenDimmed
+
+    /** 上一次成功拉取的用量签名（仅取真正的用量数值，不含时间字段） */
+    private var lastUsageSignature: Pair<Long, Long>? = null
+
+    /** 连续用量无变化的轮询次数 */
+    private var idlePollCount = 0
 
     private var refreshJob: Job? = null
     private var loginJob: Job? = null
@@ -80,6 +94,7 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     val snapshot = usageRepository.fetchUsage(token)
                     _state.value = UiState.Dashboard(snapshot, Instant.now())
+                    updateScreenDim(snapshot)
                 } catch (e: AuthException) {
                     if (e.fatal) {
                         // 凭据失效：清空回登录页
@@ -93,6 +108,24 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 delay(REFRESH_INTERVAL_MS)
             }
+        }
+    }
+
+    /**
+     * 根据本次快照更新暗屏状态：
+     * 只对比真正的用量数值（周用量 + 窗口用量），不含 resetTime 等时间字段——
+     * 否则时间字段每次都在变，屏幕会永远亮着。
+     * 用量有变化（或首次拉取）→ 点亮；连续 [IDLE_POLLS_TO_DIM] 次无变化 → 暗屏。
+     */
+    private fun updateScreenDim(snapshot: UsageSnapshot) {
+        val signature = snapshot.weeklyUsed to snapshot.windowUsed
+        val last = lastUsageSignature
+        lastUsageSignature = signature
+        if (last == null || signature != last) {
+            idlePollCount = 0
+            _screenDimmed.value = false
+        } else if (++idlePollCount >= IDLE_POLLS_TO_DIM) {
+            _screenDimmed.value = true
         }
     }
 
